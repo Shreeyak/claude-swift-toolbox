@@ -135,6 +135,11 @@ claude plugin install lenore-doc-system@claude-swift-toolbox
 - `tests/doc-lint/` — committed regression suite for the judge (20
   cases + runner + provenance README). Run `tests/doc-lint/run-suite.sh`
   before shipping any change to the judge prompt or the lint script.
+- `tests/githooks/` — the git hooks on merge commits (four cases, no
+  model calls). Run `tests/githooks/run-merge-suite.sh` before shipping
+  any change to `pre-commit` or `pre-merge-commit`: a merge stages the
+  whole branch as new against main, and every "what does this commit add"
+  gate must skip what the branch already committed and gated.
 
 Codex users: copy `codex/skills/lenore-doc-setup/` to
 `~/.agents/skills/lenore-doc-setup/` — a Codex skill (the current

@@ -182,6 +182,13 @@ the final pre-merge tree.
   guard silently — if the guard fires here, a step above was skipped: go
   fix it, never re-run the merge to bypass. Repos set `merge.ff false`,
   so the merge creating a merge commit is expected, not an error.
+- `git merge` runs the commit checks through `pre-merge-commit`, before
+  `MERGE_HEAD` exists, and the merge commit stages the whole branch as
+  new against main. A gate that refuses the merge for content the branch
+  already committed and gated (a run entry under a concluded README, say)
+  is a hook bug: fix the hook so it reads the merged ref (`MERGED_REF` in
+  `pre-commit`) and skips what the branch already carries — never pass
+  `--no-verify`.
 - Landing into a non-default integration branch (stacked branches) runs
   this same flow with that branch as the merge target — the guard checks
   merges into every branch, and an open branch task file must be closed

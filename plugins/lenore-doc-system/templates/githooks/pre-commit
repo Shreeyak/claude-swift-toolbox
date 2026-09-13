@@ -15,6 +15,8 @@
 #           (6) experiment conclusion gate: flipping status to concluded/shelved
 #               requires a verdict, a concluded date, and a journal entry in the
 #               same commit
+#           (6b) reopen gate: a new notebook/runNNN entry may not land in an
+#               experiment whose README still carries a terminal status
 #           (7) experiment isolation: no import-shaped references to experiments/
 #               from code outside experiments/, and no symlinks targeting it
 #           (8) merge guidance for conflicting dated notes/bugs: both versions
@@ -35,6 +37,14 @@
 #               front-matter status: proposed|accepted|deferred|superseded|
 #               implemented (proposals are the one revisable dated class —
 #               the status field is what makes that safe).
+#
+# Merge commits. A merge commit is a reconciliation, not a change: every
+# file the merged branch added or modified was gated when that branch
+# committed it. Any check phrased as "what this commit adds or modifies"
+# must therefore, on a merge, count only what is new relative to BOTH
+# parents — the staged diff against HEAD alone lists the whole branch as new.
+# The merged ref is resolved once below (MERGED_REF); a gate that needs it
+# reads that variable and never re-derives it.
 set -euo pipefail
 
 [ "${SKIP_DOC_HOOKS:-0}" = "1" ] && exit 0
@@ -52,6 +62,19 @@ MERGE_BASE=""
 if git rev-parse --verify -q MERGE_HEAD >/dev/null 2>&1; then
   MERGE_HEAD_REF=MERGE_HEAD
   MERGE_BASE=$(git merge-base HEAD MERGE_HEAD 2>/dev/null || true)
+fi
+
+# The ref being merged, whichever way this hook was reached. MERGE_HEAD
+# exists only when `git commit` completes a merge (a conflicted one, or
+# --no-commit). A clean `git merge` runs this hook through pre-merge-commit
+# BEFORE MERGE_HEAD is written; there the merged commit arrives as a
+# GITHEAD_<sha>=<name> environment variable instead. MERGE_HEAD_REF above
+# stays the signal for the conflicted-merge-only checks (8, and the add/add
+# exception in 1); MERGED_REF is what "was this file already on the branch"
+# questions must use.
+MERGED_REF="$MERGE_HEAD_REF"
+if [ -z "$MERGED_REF" ]; then
+  MERGED_REF=$(env | sed -n 's/^GITHEAD_\([0-9a-f]\{40,64\}\)=.*/\1/p' | head -1)
 fi
 
 # Parse the staged diff with -z so renames/copies and odd filenames are safe.
@@ -422,6 +445,7 @@ if [ -n "$added" ]; then
             [ -n "$onum" ] || continue
             # numeric compare, so run001 and run0001 still collide
             [ "$((10#${onum#run}))" -eq "$((10#${num#run}))" ] && printf '%s\n' "$other"
+            true   # a non-colliding last entry must not fail the subshell under set -e
           done)
           if [ -n "$dup" ]; then
             echo "error: pre-commit (shape): $f reuses run id $num already taken by:" >&2
@@ -507,6 +531,43 @@ if [ -n "$exp_readmes" ]; then
       fail=1
     fi
   done <<< "$exp_readmes"
+fi
+
+# --- (6b) Reopen gate -----------------------------------------------------
+# The conclusion gate above guards one direction only: it asks for a verdict
+# when an experiment is closed, and nothing asks anything when work resumes
+# inside a closed one. So new runs land under a README still saying concluded,
+# and its verdict and Findings silently stop covering the notebook. A commit
+# adding a notebook entry to a terminal-status experiment must flip that status
+# back in the same commit.
+new_entries=$(printf '%s' "$added" | grep -E '^experiments/[^/]+/notebook/run[0-9]+.*\.md$' || true)
+if [ -n "$new_entries" ]; then
+  reopen_problems=""
+  while IFS= read -r f; do
+    [ -z "$f" ] && continue
+    # On a merge, an entry that already exists on the merged branch was gated
+    # when that branch committed it (see "Merge commits" in the header); only
+    # an entry new to the merge commit itself is checked here.
+    if [ -n "$MERGED_REF" ] && git cat-file -e "$MERGED_REF:$f" 2>/dev/null; then
+      continue
+    fi
+    exp=$(printf '%s' "$f" | cut -d/ -f1-2)
+    readme="$exp/README.md"
+    staged=$(git show ":$readme" 2>/dev/null || git show "$AGAINST:$readme" 2>/dev/null) || continue
+    st=$(fm_field "$staged" status | tr '[:upper:]' '[:lower:]')
+    case "$st" in
+      concluded|shelved|adopted|retired)
+        reopen_problems="${reopen_problems}  $f lands under $readme, which still says status: $st"$'\n' ;;
+    esac
+  done <<< "$new_entries"
+  if [ -n "$reopen_problems" ]; then
+    echo "error: pre-commit (reopen gate): new run entries in a closed experiment:" >&2
+    printf '%s' "$reopen_problems" >&2
+    echo "  running again reopens the experiment: set status back to exploring and drop the" >&2
+    echo "  concluded date in the same commit, or file the run as a new experiment. A README" >&2
+    echo "  whose verdict predates its own notebook is the failure this prevents." >&2
+    fail=1
+  fi
 fi
 
 # --- (7) Experiment isolation ---------------------------------------------
