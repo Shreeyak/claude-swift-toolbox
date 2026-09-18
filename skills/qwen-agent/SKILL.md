@@ -18,9 +18,12 @@ session is driven.
 | ComfyUI | renderbox, GPUs 1+2, user unit `comfyui` (not enabled) | 8188 | `systemctl --user start|stop comfyui` |
 | pi, dsh | both machines; Mac reaches the router at `http://renderbox.tailef0c60.ts.net:8081` | – | per session |
 
-All three GPU workloads use GPUs 1 and 2 and run **one at a time**; nothing enforces it, so
-check `nvidia-smi` (or `systemctl --user is-active qwen-serve comfyui`, `docker ps`) before
-starting one. A running `qwen-serve` holds ~21 GB on each card even when idle, because the Q4
+All three GPU workloads use GPUs 1 and 2 and run **one at a time**. The two units refuse to
+start while either card is held by something else: `systemctl --user start` returns at once
+(it does not wait), the unit lands in `failed` without retrying, and
+`systemctl --user status <unit>` shows `GPU 1 is busy: … used by <process>`. Stop that
+process and start again. vLLM's `docker compose up` has no such check — run `gpu-free-check 1 2`
+by hand first. A running `qwen-serve` holds ~21 GB on each card even when idle, because the Q4
 preset has `load-on-startup = true`; stop the unit to free the cards. GPU 0 drives the display
 and runs hot; leave it alone.
 
