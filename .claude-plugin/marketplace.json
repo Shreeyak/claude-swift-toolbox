@@ -5,7 +5,7 @@
   },
   "metadata": {
     "description": "Development tooling for Claude Code — Swift/iOS workflows, git branch topology, and language-agnostic code intelligence (routing, LSP servers, per-stack setup)",
-    "version": "1.1.0"
+    "version": "1.2.0"
   },
   "plugins": [
     {
@@ -58,6 +58,18 @@
       "keywords": ["documentation", "journal", "git-hooks", "openspec", "experiments"],
       "category": "development",
       "strict": false
+    },
+    {
+      "name": "qwen-agent",
+      "source": "./",
+      "description": "Operating manual for the local Qwen3.8-27B coding-agent stack on renderbox — the llama.cpp router user unit, vLLM for parallel agents, ComfyUI sharing the same GPUs one at a time, pi/dsh sessions driven through herdr, preset switching, and the measured dead ends",
+      "version": "1.0.0",
+      "keywords": ["qwen", "llama.cpp", "vllm", "pi", "dsh", "herdr", "renderbox", "local-llm", "coding-agent"],
+      "category": "development",
+      "strict": false,
+      "skills": [
+        "./skills/qwen-agent"
+      ]
     },
     {
       "name": "swift-cxx-interop",

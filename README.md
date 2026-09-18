@@ -89,6 +89,26 @@ its repo, must be on PATH). Teaches agents:
 claude plugin install dryad@claude-swift-toolbox
 ```
 
+### `qwen-agent`
+
+Operating manual for a local Qwen3.8-27B coding-agent stack on a GPU
+workstation (`renderbox`; setup steps live in the `machine-infra-setup`
+repo). Teaches agents:
+
+- What runs where: the llama.cpp router as a `qwen-serve` user unit (port
+  8081), vLLM via HyperQwen for many agents at once (port 18020), ComfyUI on
+  the same two GPUs — one workload at a time, nothing enforces it
+- Router presets and switching (`/llama` in pi, `/models/unload` +
+  `/models/load`), reasoning-effort behaviour per harness (pi vs dsh)
+- Driving pi/dsh sessions through a headless `herdr` session: workspace,
+  agent start / prompt / list, pane read, interrupt
+- Gotchas and measured dead ends (a `.env` autoloader remapping CUDA
+  devices, Q8 weights, tensor split without P2P, oversized ubatch)
+
+```bash
+claude plugin install qwen-agent@claude-swift-toolbox
+```
+
 ### `swift-cxx-interop`
 
 Swift 6 / C++ interoperability reference. Covers:

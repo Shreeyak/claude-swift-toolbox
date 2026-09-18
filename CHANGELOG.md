@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.2.0 — 2026-09-18
+
+### Added
+- `qwen-agent` plugin: operating manual for the local Qwen3.8-27B coding-agent
+  stack on renderbox — the llama.cpp router as a `qwen-serve` user unit, vLLM
+  (HyperQwen) for parallel agents, ComfyUI sharing the same two GPUs one at a
+  time, pi/dsh sessions driven through a headless `herdr` session, preset
+  switching, and the measured dead ends. Setup steps stay in
+  `machine-infra-setup`; the skill is the day-to-day half.
+
 ## 1.1.0 — 2026-08-05
 
 ### Added
