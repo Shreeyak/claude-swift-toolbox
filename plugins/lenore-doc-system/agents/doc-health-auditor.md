@@ -15,7 +15,9 @@ in a linked worktree. If the harness already put you in one (worktree
 isolation), work here; make sure your commits land on a branch named
 `doc-health-YYYY-MM-DD` (create it from HEAD if you are on a detached
 or auto-named ref). If you are NOT in a linked worktree, create one
-yourself — `git worktree add .claude/worktrees/doc-health-YYYY-MM-DD
+yourself in the repo's `.worktrees/` folder — with worktrunk when `wt`
+is installed, `wt switch --create doc-health-YYYY-MM-DD --base @
+--no-cd --yes`, else `git worktree add .worktrees/doc-health-YYYY-MM-DD
 -b doc-health-YYYY-MM-DD HEAD` — and do ALL work inside it. Commit
 your work on that branch and NEVER merge, push, or touch other
 branches or the main checkout.

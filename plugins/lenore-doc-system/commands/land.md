@@ -193,8 +193,10 @@ the final pre-merge tree.
   this same flow with that branch as the merge target — the guard checks
   merges into every branch, and an open branch task file must be closed
   out before its work is integrated anywhere.
-- Clean up the branch's worktree if one was used for this branch
-  (`git worktree remove`), after the merge succeeds.
+- Clean up the branch's worktree if one was used for this branch, after
+  the merge succeeds: `wt remove <branch> --foreground --yes` when
+  worktrunk is installed (it refuses while unsaved work remains), else
+  `git worktree remove`.
 - **Recovery if the merge or push fails:** the closing journal entry
   (step 2) was already written before this step; once committed it is
   immutable and cannot be edited or deleted. If the merge or push does not complete
