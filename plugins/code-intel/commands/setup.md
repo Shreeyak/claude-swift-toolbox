@@ -25,7 +25,9 @@ bash "${CLAUDE_PLUGIN_ROOT}/scripts/setup-code-intel.sh" $ARGUMENTS
 2. **If binaries are missing**, relay the install one-liners. Do **not** run
    them: this plugin never installs anything, and installers that modify the
    user's shell profile or agent configuration must be run by the human with an
-   explicit shell escape.
+   explicit shell escape. `graphify install` and `code-review-graph install` are
+   such installers, and auto mode blocks them: ask the user to type
+   `! graphify install` (or the code-review-graph equivalent) themselves.
 3. **If the output flags an extension conflict** with an already-enabled
    single-language LSP plugin, stop and ask the user which one wins. First server
    registered for an extension wins and the other never starts — so this is a

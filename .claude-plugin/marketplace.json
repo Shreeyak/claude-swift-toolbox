@@ -12,7 +12,7 @@
       "name": "code-intel",
       "source": "./plugins/code-intel",
       "description": "Routes code-navigation questions to the right tool — LSP/serena for exact references, embedding search (code-review-graph) for concept queries, ast-grep/semgrep for structural patterns, grep for constants and completeness — with per-stack setup guides, a propose-then-apply setup command, and a doctor",
-      "version": "0.2.0",
+      "version": "0.2.1",
       "keywords": ["code-intelligence", "lsp", "serena", "ast-grep", "semgrep", "refactoring", "code-search", "navigation", "grep"],
       "category": "development",
       "strict": false
