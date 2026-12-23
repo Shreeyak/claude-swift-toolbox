@@ -12,16 +12,20 @@ set -euo pipefail
 msg_file="$1"
 [ -f "$msg_file" ] || exit 0
 
+cm_root="$(git rev-parse --show-toplevel 2>/dev/null || echo .)"
+DOCS_ROOT=$(sed -n 's/^docs-root: *//p' "$cm_root/CLAUDE.md" 2>/dev/null | tail -1)
+DOCS_ROOT="${DOCS_ROOT:-${LENORE_DOCS_ROOT:-docs}}"
+
 fix_words='(fix|fixes|fixed|close|closes|closed|resolve|resolves|resolved)'
 fail=0
 
-# Lines carrying both a fix-claim keyword and a docs/bugs path.
+# Lines carrying both a fix-claim keyword and a bugs path.
 while IFS= read -r line; do
   # Strip comment lines (commit template / verbose diff).
   case "$line" in \#*) continue ;; esac
   if printf '%s' "$line" | grep -qiE "$fix_words"; then
     # Every bug path mentioned on this line must be deleted in this commit.
-    for path in $(printf '%s' "$line" | grep -oE 'docs/bugs/[A-Za-z0-9._-]+\.md' || true); do
+    for path in $(printf '%s' "$line" | grep -oE "$DOCS_ROOT/bugs/[A-Za-z0-9._-]+\\.md" || true); do
       status=$(git diff --cached --name-status -- "$path" | cut -f1 | head -1)
       if [ "$status" != "D" ]; then
         echo "commit-msg rejected: the message claims to fix $path, but this commit does not delete it." >&2

@@ -14,7 +14,7 @@ Usage (body is read from stdin — use a heredoc — or --body-file):
   EOF
       --research prefixes the slug with "research-" (the convention for
       literature/online research output). --bundle creates a dated DIRECTORY
-      docs/notes/YYYY-MM-DD-<slug>/ with the body as its index.md — for
+      <docs-root>/notes/YYYY-MM-DD-<slug>/ with the body as its index.md — for
       efforts that produce multiple files (downloaded sources, data
       evidence, multi-agent reports); add member files beside index.md.
 
@@ -26,14 +26,14 @@ Usage (body is read from stdin — use a heredoc — or --body-file):
 
   lenore-docs task "Self-contained one-line title" [--someday | --branch] [--note] [<<'EOF' context EOF]
       Inline context must be <=5 lines. Longer context: pass --note and the
-      body becomes a dated note in docs/notes/, with a pointer appended to
+      body becomes a dated note in <docs-root>/notes/, with a pointer appended to
       the task line automatically.
 
   lenore-docs proposal "Title" [--topic slug] [--someday] <<'EOF'
   The design: motivation, approach, done condition...
   EOF
-      Creates docs/proposals/YYYY-MM-DD-<slug>.md (status: proposed) AND
-      appends a pointer line to docs/tasks/project.md in the same call —
+      Creates <docs-root>/proposals/YYYY-MM-DD-<slug>.md (status: proposed) AND
+      appends a pointer line to <docs-root>/tasks/project.md in the same call —
       a proposal without a task pointer is unreachable. Also runs the
       recall step (semantic search on the title) so prior work surfaces.
 
@@ -81,6 +81,20 @@ def repo_root():
     except subprocess.CalledProcessError:
         die("lenore-docs: not inside a git repository.")
     return Path(out)
+
+
+def docs_root(root):
+    # Docs root: a committed `docs-root: <path>` line in CLAUDE.md (present in
+    # every worktree/clone once set up) > LENORE_DOCS_ROOT env > default `docs`.
+    import os
+
+    claude_md = root / "CLAUDE.md"
+    value = None
+    if claude_md.is_file():
+        for line in claude_md.read_text(errors="replace").splitlines():
+            if line.startswith("docs-root:"):
+                value = line[len("docs-root:"):].strip()
+    return root / (value or os.environ.get("LENORE_DOCS_ROOT") or "docs")
 
 
 def read_body(args):
@@ -144,13 +158,14 @@ def write_doc(path, summary, body):
 
 
 def resolve_supersedes(root, ref):
+    droot = docs_root(root).relative_to(root).as_posix()
     rel = ref.strip().lstrip("./")
-    if not rel.startswith("docs/"):
-        rel = "docs/" + rel  # accept "notes/x.md" shorthand
+    if not rel.startswith(f"{droot}/"):
+        rel = f"{droot}/" + rel  # accept "notes/x.md" shorthand
     if not (root / rel).is_file():
         die(
             f"lenore-docs: --supersedes target {rel} not found.",
-            "Name the existing note as docs/notes/YYYY-MM-DD-topic.md (or notes/...).",
+            f"Name the existing note as {droot}/notes/YYYY-MM-DD-topic.md (or notes/...).",
         )
     return rel
 
@@ -172,7 +187,7 @@ def cmd_note(root, args, body):
         slug = "research-" + slug
     if args.bundle:
         dirname = f"{datetime.now():%Y-%m-%d}-{slug}"
-        bundle = root / "docs/notes" / dirname
+        bundle = docs_root(root) / "notes" / dirname
         if bundle.exists():
             die(f"lenore-docs: {bundle.relative_to(root)} already exists.")
         bundle.mkdir(parents=True)
@@ -184,7 +199,7 @@ def cmd_note(root, args, body):
         print("concludes — committed members are immutable like any note.", file=sys.stderr)
         return
     name = f"{datetime.now():%Y-%m-%d}-{slug}.md"
-    path = write_doc(fresh_path(root / "docs/notes", name), args.summary, body)
+    path = write_doc(fresh_path(docs_root(root) / "notes", name), args.summary, body)
     print(path.relative_to(root))
 
 
@@ -196,7 +211,7 @@ def cmd_bug(root, args, body):
             "pipe it via a heredoc. A summary alone won't be actionable later.",
         )
     name = f"{datetime.now():%Y-%m-%d}-{slugify(args.summary, args.topic)}.md"
-    path = write_doc(fresh_path(root / "docs/bugs", name), args.summary, body)
+    path = write_doc(fresh_path(docs_root(root) / "bugs", name), args.summary, body)
     print(path.relative_to(root))
     print("(delete this file in the commit that fixes the bug — the commit-msg hook checks fix claims)",
           file=sys.stderr)
@@ -221,7 +236,7 @@ def cmd_journal(root, args, body):
             "as a note (lenore-docs note ...) and mention it here in one clause.",
         )
     name = f"{datetime.now():%Y-%m-%d-%H%M}-{slugify(args.summary, args.topic)}.md"
-    path = write_doc(fresh_path(root / "docs/journal", name), args.summary, body)
+    path = write_doc(fresh_path(docs_root(root) / "journal", name), args.summary, body)
     print(path.relative_to(root))
 
 
@@ -266,8 +281,8 @@ def cmd_task(root, args, body):
         if not body:
             die("lenore-docs: --note needs a body (the backing note's content) via heredoc.")
         name = f"{datetime.now():%Y-%m-%d}-{slugify(title, args.topic)}.md"
-        note_path = write_doc(fresh_path(root / "docs/notes", name), title, body)
-        note_rel = note_path.relative_to(root / "docs").as_posix()
+        note_path = write_doc(fresh_path(docs_root(root) / "notes", name), title, body)
+        note_rel = note_path.relative_to(docs_root(root)).as_posix()
         body_lines = []
     elif len(body_lines) > TASK_CONTEXT_MAX_LINES:
         die(
@@ -283,18 +298,18 @@ def cmd_task(root, args, body):
     entry_lines = [entry] + [f"  {l}" for l in body_lines]
 
     if args.branch:
-        task_file = root / "docs/tasks" / f"branch-{current_branch_slug()}.md"
+        task_file = docs_root(root) / "tasks" / f"branch-{current_branch_slug()}.md"
         task_file.parent.mkdir(parents=True, exist_ok=True)
         with open(task_file, "a") as f:
             f.write("\n".join(entry_lines) + "\n")
         print(task_file.relative_to(root))
     else:
-        task_file = root / "docs/tasks/project.md"
+        task_file = docs_root(root) / "tasks/project.md"
         heading = "## Someday" if args.someday else "## Next"
         append_to_section(task_file, heading, entry_lines)
         print(f"{task_file.relative_to(root)} ({heading[3:]})")
     if note_rel:
-        print(f"docs/{note_rel}")
+        print(f"{docs_root(root).relative_to(root).as_posix()}/{note_rel}")
 
 
 def recall(root, query):
@@ -305,8 +320,20 @@ def recall(root, query):
     search = root / "scripts" / "docs-search.py"
     if not search.is_file():
         return
-    if not (root / ".lenore" / "embeddings").is_dir() and not (root / ".docs-embeddings").is_dir():
-        print("recall: no semantic index — grep docs/notes/, docs/proposals/, and", file=sys.stderr)
+    common_dir_out = subprocess.run(
+        ["git", "-C", str(root), "rev-parse", "--git-common-dir"],
+        capture_output=True, text=True,
+    ).stdout.strip()
+    common_dir = Path(common_dir_out) if common_dir_out else root / ".git"
+    if not common_dir.is_absolute():
+        common_dir = root / common_dir
+    droot = docs_root(root).relative_to(root).as_posix()
+    if (
+        not (common_dir / "lenore" / "embeddings").is_dir()
+        and not (root / ".lenore" / "embeddings").is_dir()
+        and not (root / ".docs-embeddings").is_dir()
+    ):
+        print(f"recall: no semantic index — grep {droot}/notes/, {droot}/proposals/, and", file=sys.stderr)
         print("experiment READMEs for prior work on this topic before designing.", file=sys.stderr)
         return
     try:
@@ -348,16 +375,16 @@ def cmd_proposal(root, args, body):
         )
     slug = slugify(args.summary, args.topic)
     name = f"{datetime.now():%Y-%m-%d}-{slug}.md"
-    path = fresh_path(root / "docs/proposals", name)
+    path = fresh_path(docs_root(root) / "proposals", name)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(PROPOSAL_TEMPLATE.format(
         date=f"{datetime.now():%Y-%m-%d}", title=args.summary, body=body))
-    rel = path.relative_to(root / "docs").as_posix()
+    rel = path.relative_to(docs_root(root)).as_posix()
     heading = "## Someday" if args.someday else "## Next"
     entry = f"- Proposal: {args.summary} — details: {rel}"
-    append_to_section(root / "docs/tasks/project.md", heading, [entry])
+    append_to_section(docs_root(root) / "tasks/project.md", heading, [entry])
     print(path.relative_to(root))
-    print(f"docs/tasks/project.md ({heading[3:]}) — pointer appended")
+    print(f"{docs_root(root).relative_to(root).as_posix()}/tasks/project.md ({heading[3:]}) — pointer appended")
     print("Keep status: current (proposed|accepted|deferred|superseded|implemented) — the", file=sys.stderr)
     print("hook requires it; doc-status flags proposed/deferred proposals with no task pointer.", file=sys.stderr)
     recall(root, args.summary)
@@ -489,13 +516,13 @@ def main():
         p.add_argument("--topic", help="filename slug override")
         p.add_argument("--body-file", help="read body from a file instead of stdin")
         if name == "note":
-            p.add_argument("--supersedes", help="older note this one revises (notes/... or docs/notes/...)")
+            p.add_argument("--supersedes", help="older note this one revises (notes/... or <docs-root>/notes/...)")
             p.add_argument("--research", action="store_true", help="research output — slug gets the research- prefix")
             p.add_argument("--bundle", action="store_true", help="create a dated bundle DIR with the body as index.md")
         if name == "task":
             p.add_argument("--someday", action="store_true", help="file under ## Someday instead of ## Next")
             p.add_argument("--branch", action="store_true", help="append to this branch's task file instead of project.md")
-            p.add_argument("--note", action="store_true", help="body becomes a backing note in docs/notes/, auto-linked")
+            p.add_argument("--note", action="store_true", help="body becomes a backing note in <docs-root>/notes/, auto-linked")
     p = sub.add_parser("proposal")
     p.add_argument("summary", help="proposal title (one line)")
     p.add_argument("--topic", help="filename slug override")

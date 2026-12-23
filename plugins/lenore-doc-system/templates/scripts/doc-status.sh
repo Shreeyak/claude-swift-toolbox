@@ -6,22 +6,30 @@
 # unreflected experiment runs, untriaged run outputs, orphan store dirs,
 # open/unpointed proposals, openspec changes fully/nearly done but not
 # archived, spine size pressure, published HTML missing its recorded URL).
-# Silent (exit 0) when not in a repo with docs/. Fast — meant to run on
-# every session start.
+# Docs root: a committed `docs-root: <path>` line in CLAUDE.md (present in
+# every worktree/clone once set up) > LENORE_DOCS_ROOT env > default `docs`.
+# Silent (exit 0) when this repo has no Lenore install at that root. Fast —
+# meant to run on every session start.
 set -uo pipefail
 
 git rev-parse --is-inside-work-tree >/dev/null 2>&1 || exit 0
 root=$(git rev-parse --show-toplevel 2>/dev/null) || exit 0
 cd "$root" || exit 0
-[ -d docs ] || exit 0
+
+DOCS_ROOT=$(sed -n 's/^docs-root: *//p' CLAUDE.md 2>/dev/null | tail -1)
+DOCS_ROOT="${DOCS_ROOT:-${LENORE_DOCS_ROOT:-docs}}"
+if [ ! -f "$DOCS_ROOT/CLAUDE.md" ]; then
+  grep -q '^docs-system:' CLAUDE.md 2>/dev/null && echo "lenore: docs root '$DOCS_ROOT' has no CLAUDE.md — re-run /setup"
+  exit 0
+fi
 
 now=$(date +%s)
 day=86400
 
 # --- last journal entry age + commits since ---------------------------
 journal_part=""
-if [ -d docs/journal ] && [ -n "$(ls -A docs/journal 2>/dev/null)" ]; then
-  newest_sha=$(git log -1 --diff-filter=A --format=%H -- 'docs/journal/*' 2>/dev/null)
+if [ -d "$DOCS_ROOT/journal" ] && [ -n "$(ls -A "$DOCS_ROOT/journal" 2>/dev/null)" ]; then
+  newest_sha=$(git log -1 --diff-filter=A --format=%H -- "$DOCS_ROOT/journal/*" 2>/dev/null)
   if [ -n "${newest_sha:-}" ]; then
     newest_commit=$(git log -1 --format=%ct "$newest_sha" 2>/dev/null)
     age_days=$(( (now - newest_commit) / day ))
@@ -36,10 +44,10 @@ fi
 # "/" replaced by "-") ---------------------------------------------------
 stale_branch_tasks=0
 stale_task_files=""
-if [ -d docs/tasks ]; then
+if [ -d "$DOCS_ROOT/tasks" ]; then
   # Build slug -> branch-name map for all local branches once.
   branch_slugs=$(git for-each-ref --format='%(refname:short)' refs/heads 2>/dev/null)
-  for f in docs/tasks/branch-*.md; do
+  for f in "$DOCS_ROOT"/tasks/branch-*.md; do
     [ -e "$f" ] || continue
     slug=$(basename "$f" .md | sed 's/^branch-//')
     match=""
@@ -65,21 +73,21 @@ fi
 
 # --- bug count ----------------------------------------------------------
 bug_count=0
-if [ -d docs/bugs ]; then
-  bug_count=$(ls docs/bugs/*.md 2>/dev/null | wc -l | tr -d ' ')
+if [ -d "$DOCS_ROOT/bugs" ]; then
+  bug_count=$(ls "$DOCS_ROOT"/bugs/*.md 2>/dev/null | wc -l | tr -d ' ')
 fi
 
 # --- Someday count --------------------------------------------------------
 someday_count=0
-if [ -f docs/tasks/project.md ]; then
-  someday_count=$(awk '/^#+ *Someday/{f=1;next} /^#+ /{f=0} f && /^[-*] /{c++} END{print c+0}' docs/tasks/project.md)
+if [ -f "$DOCS_ROOT/tasks/project.md" ]; then
+  someday_count=$(awk '/^#+ *Someday/{f=1;next} /^#+ /{f=0} f && /^[-*] /{c++} END{print c+0}' "$DOCS_ROOT/tasks/project.md")
 fi
 
 # --- stale / dangling desk links -----------------------------------------
 stale_desk=0
 dangling_desk=0
-if [ -d docs/desk ]; then
-  for l in docs/desk/*; do
+if [ -d "$DOCS_ROOT/desk" ]; then
+  for l in "$DOCS_ROOT"/desk/*; do
     [ -L "$l" ] || continue
     if [ ! -e "$l" ]; then
       dangling_desk=$((dangling_desk + 1))
@@ -95,10 +103,13 @@ desk_part="desk: ${stale_desk} stale, ${dangling_desk} dangling"
 
 # --- semantic-search index staleness (docs-search.py) --------------------
 docs_index_part=""
-emb_meta=".lenore/embeddings/meta.json"
-[ -f "$emb_meta" ] || emb_meta=".docs-embeddings/meta.json"   # pre-.lenore layout
+common_dir=$(git -C "$root" rev-parse --git-common-dir 2>/dev/null) || common_dir=".git"
+case "$common_dir" in /*) ;; *) common_dir="$root/$common_dir" ;; esac
+emb_meta="$common_dir/lenore/embeddings/meta.json"
+[ -f "$emb_meta" ] || emb_meta=".lenore/embeddings/meta.json"   # pre-shared-cache layout
+[ -f "$emb_meta" ] || emb_meta=".docs-embeddings/meta.json"     # pre-.lenore layout
 if [ -f "$emb_meta" ]; then
-  stale_docs=$(find docs -type f \( -name "*.md" -o -name "*.html" \) -newer "$emb_meta" 2>/dev/null | grep -v '^docs/desk/' | wc -l | tr -d ' ')
+  stale_docs=$(find "$DOCS_ROOT" -type f \( -name "*.md" -o -name "*.html" \) -newer "$emb_meta" 2>/dev/null | grep -v "^$DOCS_ROOT/desk/" | wc -l | tr -d ' ')
   stale_exp=0
   [ -d experiments ] && stale_exp=$(find experiments -maxdepth 3 -type f \( -name "README.md" -o -path "*/notebook/*.md" -o -path "*/runs/*.md" \) -newer "$emb_meta" 2>/dev/null | wc -l | tr -d ' ')
   stale_spec=0
@@ -111,7 +122,7 @@ if [ -f "$emb_meta" ]; then
 else
   # Bounded scan: stop counting past 21 — we only need to know ">20", not
   # the exact count, so don't walk the whole tree on a huge repo.
-  doc_file_count=$(find docs -type f \( -name "*.md" -o -name "*.html" \) 2>/dev/null | grep -v '^docs/desk/' | head -21 | wc -l | tr -d ' ')
+  doc_file_count=$(find "$DOCS_ROOT" -type f \( -name "*.md" -o -name "*.html" \) 2>/dev/null | grep -v "^$DOCS_ROOT/desk/" | head -21 | wc -l | tr -d ' ')
   if [ "$doc_file_count" -gt 20 ]; then
     total_doc_files=21
   else
@@ -127,19 +138,19 @@ fi
 # --- dangling pointers (task "— details:" -> notes/proposals, note "Revises") --
 dangling_ptr_part=""
 dang=""
-if [ -d docs/tasks ]; then
-  for tf in docs/tasks/*.md; do
+if [ -d "$DOCS_ROOT/tasks" ]; then
+  for tf in "$DOCS_ROOT"/tasks/*.md; do
     [ -e "$tf" ] || continue
-    for ref in $(grep -oE '(docs/)?(notes|proposals)/[A-Za-z0-9._-]+(/index)?\.md' "$tf" 2>/dev/null | sort -u); do
-      rel="${ref#docs/}"
-      [ -f "docs/$rel" ] || dang="${dang}${tf}->${rel} "
+    for ref in $(grep -oE "($DOCS_ROOT/)?(notes|proposals)/[A-Za-z0-9._-]+(/index)?\\.md" "$tf" 2>/dev/null | sort -u); do
+      rel="${ref#"$DOCS_ROOT"/}"
+      [ -f "$DOCS_ROOT/$rel" ] || dang="${dang}${tf}->${rel} "
     done
   done
 fi
-if [ -d docs/notes ]; then
-  for ref in $(grep -hoE '^Revises (docs/)?notes/[A-Za-z0-9._-]+\.md' docs/notes/*.md 2>/dev/null | awk '{print $2}' | sort -u); do
-    rel="${ref#docs/}"
-    [ -f "docs/$rel" ] || dang="${dang}revises->${rel} "
+if [ -d "$DOCS_ROOT/notes" ]; then
+  for ref in $(grep -hoE "^Revises ($DOCS_ROOT/)?notes/[A-Za-z0-9._-]+\\.md" "$DOCS_ROOT"/notes/*.md 2>/dev/null | awk '{print $2}' | sort -u); do
+    rel="${ref#"$DOCS_ROOT"/}"
+    [ -f "$DOCS_ROOT/$rel" ] || dang="${dang}revises->${rel} "
   done
 fi
 if [ -n "$dang" ]; then
@@ -206,18 +217,18 @@ fi
 
 # --- proposals (open count + orphans: proposed/deferred with no task pointer) --
 proposals_part=""
-if [ -d docs/proposals ]; then
+if [ -d "$DOCS_ROOT/proposals" ]; then
   open_props=0
   orphan_props=0
   orphan_first=""
-  for pf in docs/proposals/*.md; do
+  for pf in "$DOCS_ROOT"/proposals/*.md; do
     [ -e "$pf" ] || continue
     st=$(sed -n '/^---$/,/^---$/p' "$pf" | sed -n 's/^status:[[:space:]]*//p' | head -1 | tr '[:upper:]' '[:lower:]')
     case "$st" in
       proposed|deferred)
         open_props=$((open_props + 1))
         pbase=$(basename "$pf")
-        if ! grep -qF "$pbase" docs/tasks/*.md 2>/dev/null; then
+        if ! grep -qF "$pbase" "$DOCS_ROOT"/tasks/*.md 2>/dev/null; then
           orphan_props=$((orphan_props + 1))
           [ -z "$orphan_first" ] && orphan_first="$pbase"
         fi
@@ -251,12 +262,12 @@ fi
 
 # --- spine size pressure (system chapters cap ~8, premises cap ~15) ---------
 spine_part=""
-if [ -d docs/system ]; then
-  chapters=$(ls docs/system/*.md 2>/dev/null | wc -l | tr -d ' ')
+if [ -d "$DOCS_ROOT/system" ]; then
+  chapters=$(ls "$DOCS_ROOT"/system/*.md 2>/dev/null | wc -l | tr -d ' ')
   [ "$chapters" -gt 8 ] && spine_part=" · system-chapters: ${chapters} (soft cap 8 — merge before splitting further)"
 fi
-if [ -f docs/system/premises.md ]; then
-  premises=$(grep -cE '^\*\*[a-z0-9]' docs/system/premises.md 2>/dev/null || true)
+if [ -f "$DOCS_ROOT/system/premises.md" ]; then
+  premises=$(grep -cE '^\*\*[a-z0-9]' "$DOCS_ROOT/system/premises.md" 2>/dev/null || true)
   [ "${premises:-0}" -gt 15 ] && spine_part="${spine_part} · premises: ${premises} (soft cap 15 — a premise list that grows into an essay stops being read)"
 fi
 
@@ -265,7 +276,7 @@ fi
 # findable only in a conversation log — the exact loss this check prevents.
 html_part=""
 nohtmlurl=0
-for hf in $(find docs experiments -maxdepth 4 -type f -name '*.html' 2>/dev/null | grep -v '^docs/desk/'); do
+for hf in $(find "$DOCS_ROOT" experiments -maxdepth 4 -type f -name '*.html' 2>/dev/null | grep -v "^$DOCS_ROOT/desk/"); do
   grep -qiE 'published:|claude\.ai/(code/)?artifact' "$hf" 2>/dev/null || nohtmlurl=$((nohtmlurl + 1))
 done
 [ "$nohtmlurl" -gt 0 ] && html_part=" · html-no-url: ${nohtmlurl} (add 'published: <url>' in the file's top comment, or note it was never published)"
@@ -276,13 +287,13 @@ if [ -n "$stale_task_files" ]; then
 fi
 
 # --- doc-health due (drift since the last health-check journal entry) -------
-# The marker is the newest docs/journal/*doc-health*.md entry (the /doc-health
-# run writes one). Due only when BOTH thresholds pass: >=14 days AND >=30
-# commits since the marker date — an untouched repo never nags. Never-checked
-# repos nag once the repo has real history (>=30 commits total).
+# The marker is the newest <docs-root>/journal/*doc-health*.md entry (the
+# /doc-health run writes one). Due only when BOTH thresholds pass: >=14 days
+# AND >=30 commits since the marker date — an untouched repo never nags.
+# Never-checked repos nag once the repo has real history (>=30 commits total).
 health_part=""
-if [ -d docs/journal ]; then
-  health_marker=$(ls docs/journal/*doc-health*.md 2>/dev/null | sort | tail -1)
+if [ -d "$DOCS_ROOT/journal" ]; then
+  health_marker=$(ls "$DOCS_ROOT"/journal/*doc-health*.md 2>/dev/null | sort | tail -1)
   if [ -n "$health_marker" ]; then
     hdate=$(basename "$health_marker" | grep -oE '^[0-9]{4}-[0-9]{2}-[0-9]{2}' || true)
     if [ -n "$hdate" ]; then
@@ -307,4 +318,4 @@ if [ -d docs/journal ]; then
   fi
 fi
 
-echo "docs: ${journal_part} · stale branch-tasks: ${stale_branch_tasks} · bugs: ${bug_count} · someday: ${someday_count} · ${desk_part}${docs_index_part}${dangling_ptr_part}${unreflected_part}${store_part}${proposals_part}${spec_nag_part}${spine_part}${html_part}${health_part}${stale_task_part}"
+echo "${DOCS_ROOT}: ${journal_part} · stale branch-tasks: ${stale_branch_tasks} · bugs: ${bug_count} · someday: ${someday_count} · ${desk_part}${docs_index_part}${dangling_ptr_part}${unreflected_part}${store_part}${proposals_part}${spec_nag_part}${spine_part}${html_part}${health_part}${stale_task_part}"

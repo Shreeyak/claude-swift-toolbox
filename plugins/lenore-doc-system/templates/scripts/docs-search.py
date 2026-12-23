@@ -58,19 +58,52 @@ MODEL_REPO = "jinaai/jina-embeddings-v5-text-nano-retrieval-mlx"
 MODEL_REVISION = "cb07521719bddd48f5647b5531358a8ca2d1b8d0"
 MODEL_FILES = ["config.json", "model.py", "model.safetensors", "tokenizer.json"]
 
+import subprocess as _subprocess
+
 ROOT = Path(
-    __import__("subprocess")
-    .run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True)
+    _subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True)
     .stdout.strip()
     or "."
 )
-# All repo-local generated state lives under one gitignored .lenore/ dir.
-CACHE_DIR = ROOT / ".lenore" / "embeddings"
-_LEGACY_CACHE = ROOT / ".docs-embeddings"
-if _LEGACY_CACHE.is_dir() and not CACHE_DIR.exists():
-    # One-time migration from the pre-.lenore layout.
-    CACHE_DIR.parent.mkdir(exist_ok=True)
-    _LEGACY_CACHE.rename(CACHE_DIR)
+
+
+def _docs_root(root: Path) -> Path:
+    # Docs root: a committed `docs-root: <path>` line in CLAUDE.md (present in
+    # every worktree/clone once set up) > LENORE_DOCS_ROOT env > default `docs`.
+    claude_md = root / "CLAUDE.md"
+    value = None
+    if claude_md.is_file():
+        for line in claude_md.read_text(errors="replace").splitlines():
+            if line.startswith("docs-root:"):
+                value = line[len("docs-root:"):].strip()
+    return root / (value or os.environ.get("LENORE_DOCS_ROOT") or "docs")
+
+
+DOCS_ROOT = _docs_root(ROOT)
+DOCS_ROOT_REL = DOCS_ROOT.relative_to(ROOT).as_posix()
+
+# Repo-local generated state (embeddings cache) lives under the shared
+# git-common-dir so it's reused across every worktree of this repo, not
+# reindexed per checkout — content-hash keyed, so this is safe even when
+# different worktrees are on different branches with different doc content.
+_common_dir_out = _subprocess.run(
+    ["git", "-C", str(ROOT), "rev-parse", "--git-common-dir"], capture_output=True, text=True
+).stdout.strip()
+_COMMON_DIR = Path(_common_dir_out) if _common_dir_out else ROOT / ".git"
+if not _COMMON_DIR.is_absolute():
+    _COMMON_DIR = ROOT / _COMMON_DIR
+CACHE_DIR = _COMMON_DIR / "lenore" / "embeddings"
+_LEGACY_CACHE = ROOT / ".lenore" / "embeddings"
+_LEGACY_CACHE_PRE_LENORE = ROOT / ".docs-embeddings"
+if not CACHE_DIR.exists():
+    if _LEGACY_CACHE.is_dir():
+        # One-time migration from the pre-shared-cache (.lenore/) layout.
+        CACHE_DIR.parent.mkdir(parents=True, exist_ok=True)
+        _LEGACY_CACHE.rename(CACHE_DIR)
+    elif _LEGACY_CACHE_PRE_LENORE.is_dir():
+        # One-time migration from the pre-.lenore layout.
+        CACHE_DIR.parent.mkdir(parents=True, exist_ok=True)
+        _LEGACY_CACHE_PRE_LENORE.rename(CACHE_DIR)
 VECTORS_FILE = CACHE_DIR / "vectors.npz"
 META_FILE = CACHE_DIR / "meta.json"
 LOCK_FILE = CACHE_DIR / "lock"
@@ -80,7 +113,7 @@ WHOLE_FILE_TOKEN_LIMIT = 1500
 CHUNK_TOKEN_CAP = 512
 HARD_SPLIT_CHARS = 4 * CHUNK_TOKEN_CAP * CHARS_PER_TOKEN
 
-SKIP_DIRS = {"docs/desk", "tmp"}
+SKIP_DIRS = {f"{DOCS_ROOT_REL}/desk", "tmp"}
 
 # Lazily-loaded singleton so build and query embedding share one model load.
 _MODEL_CACHE: dict = {}
@@ -202,7 +235,7 @@ def chunk_file(raw: str, is_html: bool) -> list[dict]:
 
 
 def iter_doc_files():
-    for pattern in ("docs/**/*.md", "docs/**/*.html",
+    for pattern in (f"{DOCS_ROOT_REL}/**/*.md", f"{DOCS_ROOT_REL}/**/*.html",
                     "experiments/*/README.md", "experiments/*/notebook/*.md", "experiments/*/runs/*.md",
                     "openspec/**/*.md"):
         for p in ROOT.glob(pattern):
@@ -409,7 +442,7 @@ def row_class(path):
         return "[spec]     "
     if path.startswith("openspec/changes/"):
         return "[change]   "
-    if path.startswith("docs/reference/"):
+    if path.startswith(f"{DOCS_ROOT_REL}/reference/"):
         return "[ref]      "
     return "           "  # dated history classes: the date is the signal
 

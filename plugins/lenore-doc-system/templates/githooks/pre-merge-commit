@@ -15,10 +15,15 @@ hook_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # 2.54: only AUTO_MERGE is present) — the merged commits arrive as
 # GITHEAD_<sha>=<name> env vars instead. LENORE_NO_MERGE_GUARD=1 skips.
 if [ "${LENORE_NO_MERGE_GUARD:-0}" != "1" ]; then
+  pmc_root="$(git rev-parse --show-toplevel)"
+  DOCS_ROOT=$(sed -n 's/^docs-root: *//p' "$pmc_root/CLAUDE.md" 2>/dev/null | tail -1)
+  DOCS_ROOT="${DOCS_ROOT:-${LENORE_DOCS_ROOT:-docs}}"
+  pmc_common_dir=$(git -C "$pmc_root" rev-parse --git-common-dir 2>/dev/null || echo "$pmc_root/.git")
+  case "$pmc_common_dir" in /*) ;; *) pmc_common_dir="$pmc_root/$pmc_common_dir" ;; esac
   while IFS='=' read -r ghead_var ghead_name; do
     [ -n "$ghead_var" ] || continue
     merged_sha="${ghead_var#GITHEAD_}"
-    stamp="$(git rev-parse --show-toplevel)/.lenore/stamps/land-warned"
+    stamp="$pmc_common_dir/lenore/stamps/land-warned"
     mkdir -p "$(dirname "$stamp")"
     if [ -f "$stamp" ] && [ "$(cat "$stamp" 2>/dev/null)" = "$merged_sha" ]; then
       rm -f "$stamp"
@@ -34,8 +39,8 @@ if [ "${LENORE_NO_MERGE_GUARD:-0}" != "1" ]; then
     while IFS= read -r name; do
       [ -n "$name" ] || continue
       slug=$(printf '%s' "$name" | sed 's|/|-|g')
-      if git ls-files --cached -- "docs/tasks/branch-${slug}.md" 2>/dev/null | grep -q .; then
-        open_task="docs/tasks/branch-${slug}.md"
+      if git ls-files --cached -- "$DOCS_ROOT/tasks/branch-${slug}.md" 2>/dev/null | grep -q .; then
+        open_task="$DOCS_ROOT/tasks/branch-${slug}.md"
         break
       fi
     done <<EOF_SLUGS

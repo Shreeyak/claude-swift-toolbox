@@ -37,10 +37,13 @@ fi
 root=$(git rev-parse --show-toplevel 2>/dev/null) || exit 1
 cd "$root" || exit 1
 
+DOCS_ROOT=$(sed -n 's/^docs-root: *//p' CLAUDE.md 2>/dev/null | tail -1)
+DOCS_ROOT="${DOCS_ROOT:-${LENORE_DOCS_ROOT:-docs}}"
+
 # --- the current-truth set (single definition; reviewer + docs cite it) ---
 truth_docs() {
-  for f in docs/system.md docs/caveats.md docs/playbook.md \
-           docs/system/*.md docs/caveats/*.md docs/playbook/*.md \
+  for f in "$DOCS_ROOT/system.md" "$DOCS_ROOT/caveats.md" "$DOCS_ROOT/playbook.md" \
+           "$DOCS_ROOT"/system/*.md "$DOCS_ROOT"/caveats/*.md "$DOCS_ROOT"/playbook/*.md \
            openspec/specs/*.md openspec/specs/*/*.md \
            experiments/*/README.md; do
     [ -f "$f" ] && printf '%s\n' "$f"
@@ -72,7 +75,7 @@ truth_docs > "$tmpdir/docs"
 sort -u -t"$(printf '\t')" -k2 "$tmpdir/changed" | while IFS=$(printf '\t') read -r st p; do
   [ -n "$p" ] || continue
   st="${st%%[0-9]*}"   # R100 -> R, C75 -> C
-  case "$p" in docs/*|openspec/*|experiments/*/README.md) continue ;; esac  # doc-side churn isn't a code target
+  case "$p" in "$DOCS_ROOT"/*|openspec/*|experiments/*/README.md) continue ;; esac  # doc-side churn isn't a code target
   # Basename lexical channel: docs usually cite files by basename, not
   # full path (measured on mac-stitch: this catches every literal-mention
   # case a BM25 index would, with no index). Distinctive names only —

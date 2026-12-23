@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
 # Lenore doc system — pre-commit
+# Docs root defaults to docs/ but is configurable via a `docs-root: <path>`
+# line in CLAUDE.md (see DOCS_ROOT below) — every "docs/" mention below means
+# that resolved root.
 # Enforces: (1) immutability of docs/journal, docs/notes, experiments/*/notebook
 #           (2) deny-filename for tracking docs (state.md, decisions.md, ...)
 #           (3) closed docs/ layout + extension rules + 5MB size cap:
@@ -48,6 +51,12 @@
 set -euo pipefail
 
 [ "${SKIP_DOC_HOOKS:-0}" = "1" ] && exit 0
+
+# Docs root: a committed `docs-root: <path>` line in CLAUDE.md (present in
+# every worktree/clone once set up) > LENORE_DOCS_ROOT env > default `docs`.
+DOCS_ROOT=$(sed -n 's/^docs-root: *//p' CLAUDE.md 2>/dev/null | tail -1)
+DOCS_ROOT="${DOCS_ROOT:-${LENORE_DOCS_ROOT:-docs}}"
+DOCS_ROOT_LC=$(printf '%s' "$DOCS_ROOT" | tr '[:upper:]' '[:lower:]')
 
 if git rev-parse --verify -q HEAD >/dev/null; then
   AGAINST=HEAD
@@ -107,7 +116,7 @@ is_notebook_entry() {
 is_immutable_path() {
   lc=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')
   case "$lc" in
-    docs/journal/*|docs/notes/*) return 0 ;;
+    "$DOCS_ROOT_LC"/journal/*|"$DOCS_ROOT_LC"/notes/*) return 0 ;;
   esac
   is_notebook_entry "$lc"
 }
@@ -153,7 +162,7 @@ while IFS= read -r -d '' status; do
       # Case-folded like adds/modifies, so NOTEBOOK/ can't dodge the check.
       # docs/notes stays deletable; journal and notebook entries do not.
       lc_d=$(printf '%s' "$f" | tr '[:upper:]' '[:lower:]')
-      if { case "$lc_d" in docs/journal/*) true ;; *) false ;; esac; } || is_notebook_entry "$lc_d"; then
+      if { case "$lc_d" in "$DOCS_ROOT_LC"/journal/*) true ;; *) false ;; esac; } || is_notebook_entry "$lc_d"; then
         immutable_deleted="${immutable_deleted}${f}"$'\n'
       fi
       ;;
@@ -193,8 +202,8 @@ if [ -n "$added" ]; then
     if printf '%s' "$lower" | grep -qE "$denied_names"; then
       echo "error: pre-commit (deny-filename): $f is a disallowed tracking-doc filename" >&2
       echo "  state.md/decisions.md/STATUS.md/CHANGELOG.md/HANDOFF.md are not part of this" >&2
-      echo "  doc system. decisions-as-history -> docs/journal/; decisions-as-current-truth" >&2
-      echo "  -> openspec/specs/ or CLAUDE.md; status -> docs/tasks/ + the status line." >&2
+      echo "  doc system. decisions-as-history -> $DOCS_ROOT/journal/; decisions-as-current-truth" >&2
+      echo "  -> openspec/specs/ or CLAUDE.md; status -> $DOCS_ROOT/tasks/ + the status line." >&2
       fail=1
     fi
   done <<< "$added"
@@ -221,18 +230,18 @@ if [ -n "$added" ]; then
     # Size cap for docs/ and experiments/ — git is for prose, code, and
     # curated figures; heavyweight bytes live in the store.
     case "$lower_f" in
-      docs/*|experiments/*)
+      "$DOCS_ROOT_LC"/*|experiments/*)
         blob_size=$(git cat-file -s ":$f" 2>/dev/null || echo 0)
         if [ "$blob_size" -gt "$DOCS_MAX_BYTES" ]; then
-          echo "error: pre-commit (size cap): $f is $((blob_size / 1048576))MB — max 5MB under docs/ and experiments/" >&2
+          echo "error: pre-commit (size cap): $f is $((blob_size / 1048576))MB — max 5MB under $DOCS_ROOT and experiments/" >&2
           echo "  put the bytes in the gitignored store (data/...) and commit a pointer or a downscaled figure." >&2
           fail=1
           continue
         fi
         ;;
     esac
-    case "$lower_f" in docs/*) ;; *) continue ;; esac
-    rest=${lower_f#docs/}
+    case "$lower_f" in "$DOCS_ROOT_LC"/*) ;; *) continue ;; esac
+    rest=${lower_f#"$DOCS_ROOT_LC"/}
     rest_orig=${f#*/}   # original case, for git index lookups
     ext=$(printf '%s' "$lower_f" | sed -n 's/.*\.\([a-z0-9]*\)$/\1/p')
     if [ "$rest" = "${rest%%/*}" ]; then
@@ -240,8 +249,8 @@ if [ -n "$added" ]; then
       case "$rest" in
         claude.md|agents.md|system.md|caveats.md|playbook.md) ;;
         *)
-          echo "error: pre-commit (closed layout): docs/$rest_orig is not part of the docs/ layout" >&2
-          echo "  docs/ top level is a closed set: CLAUDE.md, system.md, caveats.md, playbook.md, plus" >&2
+          echo "error: pre-commit (closed layout): $DOCS_ROOT/$rest_orig is not part of the $DOCS_ROOT layout" >&2
+          echo "  $DOCS_ROOT top level is a closed set: CLAUDE.md, system.md, caveats.md, playbook.md, plus" >&2
           echo "  the dirs system/ caveats/ playbook/ proposals/ notes/ journal/ bugs/ tasks/ desk/." >&2
           echo "  Route by question: how it works now -> system; where it fails -> caveats; procedures/" >&2
           echo "  tools/adopted research -> playbook; designed-not-committed -> proposals/; dated" >&2
@@ -262,7 +271,7 @@ if [ -n "$added" ]; then
       proposals)
         case "$rest" in
           proposals/*/*)
-            echo "error: pre-commit (proposals): $f — docs/proposals/ is flat (dated .md files, no subdirs)" >&2
+            echo "error: pre-commit (proposals): $f — $DOCS_ROOT/proposals/ is flat (dated .md files, no subdirs)" >&2
             fail=1
             continue
             ;;
@@ -279,14 +288,14 @@ if [ -n "$added" ]; then
             bundle=${sub%%/*}
             bundle_orig=${rest_orig#notes/}; bundle_orig=${bundle_orig%%/*}
             if ! printf '%s' "$bundle" | grep -qE '^[0-9]{4}-[0-9]{2}-[0-9]{2}-[a-z0-9]'; then
-              echo "error: pre-commit (note bundles): $f — a directory under docs/notes/ must be a dated" >&2
+              echo "error: pre-commit (note bundles): $f — a directory under $DOCS_ROOT/notes/ must be a dated" >&2
               echo "  bundle named YYYY-MM-DD-<topic>/ (multi-file research/evidence efforts only)." >&2
               fail=1
               continue
             fi
-            if ! git ls-files --cached -- "docs/notes/$bundle_orig/index.md" 2>/dev/null | grep -q . \
-               && ! git ls-files --cached -- "docs/notes/$bundle_orig/INDEX.md" 2>/dev/null | grep -q .; then
-              echo "error: pre-commit (note bundles): docs/notes/$bundle_orig/ has no index.md" >&2
+            if ! git ls-files --cached -- "$DOCS_ROOT/notes/$bundle_orig/index.md" 2>/dev/null | grep -q . \
+               && ! git ls-files --cached -- "$DOCS_ROOT/notes/$bundle_orig/INDEX.md" 2>/dev/null | grep -q .; then
+              echo "error: pre-commit (note bundles): $DOCS_ROOT/notes/$bundle_orig/ has no index.md" >&2
               echo "  every bundle carries an index.md: line 1 = one-sentence summary, then what each" >&2
               echo "  member file is and where it came from. Stage it in this commit." >&2
               fail=1
@@ -299,7 +308,7 @@ if [ -n "$added" ]; then
           *)
             case "$ext" in
               md|html) ;;
-              *) ext_err "$f" "single notes are .md or .html; figures/sources/data ride in a dated bundle dir (docs/notes/YYYY-MM-DD-topic/)." ;;
+              *) ext_err "$f" "single notes are .md or .html; figures/sources/data ride in a dated bundle dir ($DOCS_ROOT/notes/YYYY-MM-DD-topic/)." ;;
             esac
             ;;
         esac
@@ -307,18 +316,18 @@ if [ -n "$added" ]; then
       journal|bugs|tasks)
         case "$ext" in
           md) ;;
-          *) ext_err "$f" "docs/$seg1/ holds .md files only." ;;
+          *) ext_err "$f" "$DOCS_ROOT/$seg1/ holds .md files only." ;;
         esac
         ;;
       desk) ;;   # gitignored; nothing staged here is ours to shape
       reference)
-        echo "error: pre-commit (closed layout): docs/reference/ is retired" >&2
-        echo "  external-tool how-tos and procedures -> docs/playbook.md; internal explanations" >&2
-        echo "  -> docs/system/ chapters; dated research -> docs/notes/." >&2
+        echo "error: pre-commit (closed layout): $DOCS_ROOT/reference/ is retired" >&2
+        echo "  external-tool how-tos and procedures -> $DOCS_ROOT/playbook.md; internal explanations" >&2
+        echo "  -> $DOCS_ROOT/system/ chapters; dated research -> $DOCS_ROOT/notes/." >&2
         fail=1
         ;;
       *)
-        echo "error: pre-commit (closed layout): docs/$seg1/ is not a known docs/ directory" >&2
+        echo "error: pre-commit (closed layout): $DOCS_ROOT/$seg1/ is not a known $DOCS_ROOT directory" >&2
         echo "  the set is closed: system/ caveats/ playbook/ proposals/ notes/ journal/ bugs/ tasks/ desk/." >&2
         echo "  New homes are a design change, not a filing decision — when unsure, file a dated note." >&2
         fail=1
@@ -350,7 +359,7 @@ while IFS= read -r -d '' rec; do
       ;;
   esac
   case "$path" in
-    docs/*|experiments/*) ;;
+    "$DOCS_ROOT"/*|experiments/*) ;;
     *) continue ;;
   esac
   if [ "$new_mode" = "120000" ] || [ "$new_mode" = "160000" ]; then
@@ -381,7 +390,7 @@ while IFS= read -r -d '' rec; do
         esac
       fi
     fi
-    echo "error: pre-commit (no symlinks/gitlinks): $path (mode $new_mode) may not be added under docs/ or experiments/" >&2
+    echo "error: pre-commit (no symlinks/gitlinks): $path (mode $new_mode) may not be added under $DOCS_ROOT or experiments/" >&2
     fail=1
   fi
 done < <(git diff --cached --raw -z -M "$AGAINST" 2>/dev/null || true)
@@ -395,12 +404,12 @@ if [ -n "$added" ]; then
     # Inside a note bundle, only index.md carries the line-1 summary; other
     # members are arbitrary evidence (external agents' reports, data, figures).
     case "$lower_f" in
-      docs/notes/*/*)
+      "$DOCS_ROOT_LC"/notes/*/*)
         case "$(basename "$lower_f")" in index.md) ;; *) continue ;; esac
         ;;
     esac
     case "$lower_f" in
-      docs/journal/*.md|docs/notes/*.md|docs/notes/*/index.md|docs/bugs/*.md) ;;
+      "$DOCS_ROOT_LC"/journal/*.md|"$DOCS_ROOT_LC"/notes/*.md|"$DOCS_ROOT_LC"/notes/*/index.md|"$DOCS_ROOT_LC"/bugs/*.md) ;;
       *)
         is_notebook_entry "$lower_f" || continue
         # Notebook entries: runNNN[-slug].md; `# runNNN[-slug] — date` header
@@ -410,7 +419,7 @@ if [ -n "$added" ]; then
         base=$(basename "$f")
         if ! printf '%s' "$base" | grep -qE '^run[0-9]{3,}(-[a-z0-9][a-z0-9-]*)?\.md$'; then
           echo "error: pre-commit (shape): $f — every .md in notebook/ is a run entry named runNNN[-slug].md" >&2
-          echo "  (zero-padded global per-experiment counter; freeform notes go to docs/notes/)." >&2
+          echo "  (zero-padded global per-experiment counter; freeform notes go to $DOCS_ROOT/notes/)." >&2
           fail=1
           continue
         fi
@@ -474,7 +483,7 @@ if [ -n "$added" ]; then
 
     # Journal entries additionally: <=10 non-blank lines, <=150 words, no headers/bullets.
     case "$lower_f" in
-      docs/journal/*.md)
+      "$DOCS_ROOT_LC"/journal/*.md)
         nlines=$(printf '%s\n' "$content" | grep -c -v '^[[:space:]]*$' || true)
         nwords=$(printf '%s\n' "$content" | wc -w | tr -d ' ')
         listy=$(printf '%s\n' "$content" | grep -c -E '^[[:space:]]*(#|-[[:space:]]|\*[[:space:]])' || true)
@@ -503,7 +512,7 @@ fm_field() {  # fm_field <content> <key> -> value (front-matter only)
 }
 exp_readmes=$(git diff --cached --name-only -M "$AGAINST" -- 'experiments/*/README.md' 2>/dev/null || true)
 if [ -n "$exp_readmes" ]; then
-  new_journal=$(printf '%s' "$added" | grep -c '^docs/journal/.*\.md$' || true)
+  new_journal=$(printf '%s' "$added" | grep -c "^$DOCS_ROOT/journal/.*\\.md\$" || true)
   while IFS= read -r f; do
     [ -z "$f" ] && continue
     staged=$(git show ":$f" 2>/dev/null) || continue
@@ -522,7 +531,7 @@ if [ -n "$exp_readmes" ]; then
     esac
     concluded=$(fm_field "$staged" concluded)
     [ -z "$concluded" ] && problems="${problems}  concluded: date is missing"$'\n'
-    [ "$new_journal" -eq 0 ] && problems="${problems}  no new docs/journal/ entry in this commit — the journal must restate the verdict"$'\n'
+    [ "$new_journal" -eq 0 ] && problems="${problems}  no new $DOCS_ROOT/journal/ entry in this commit — the journal must restate the verdict"$'\n'
     if [ -n "$problems" ]; then
       echo "error: pre-commit (conclusion gate): $f flips status to '$new_status' but:" >&2
       printf '%s' "$problems" >&2
@@ -629,7 +638,7 @@ done < <(git diff --cached --raw -z -M "$AGAINST" 2>/dev/null || true)
 # under a NEW dated name (for run entries: the next free run id); the
 # refiled-from version may then be deleted later like any note.
 if [ -n "$MERGE_HEAD_REF" ]; then
-  staged_blobs=$(git ls-files -s -- docs/notes docs/bugs 'experiments/*/notebook/*' 'experiments/*/runs/*' 2>/dev/null | awk '{print $2}')
+  staged_blobs=$(git ls-files -s -- "$DOCS_ROOT/notes" "$DOCS_ROOT/bugs" 'experiments/*/notebook/*' 'experiments/*/runs/*' 2>/dev/null | awk '{print $2}')
   while IFS=$'\t' read -r path; do
     [ -n "$path" ] || continue
     ours=$(git rev-parse -q --verify "HEAD:$path" 2>/dev/null || true)
@@ -643,7 +652,10 @@ if [ -n "$MERGE_HEAD_REF" ]; then
       # Warn-once: a repeated identical resolution is a deliberate drop
       # (deleting the junk twin IS valid conflict resolution) — only a
       # SILENT drop is blocked, and it costs exactly one retry.
-      stampdir="$(git rev-parse --show-toplevel 2>/dev/null || echo .)/.lenore/stamps"
+      pc_root="$(git rev-parse --show-toplevel 2>/dev/null || echo .)"
+      pc_common_dir=$(git -C "$pc_root" rev-parse --git-common-dir 2>/dev/null || echo "$pc_root/.git")
+      case "$pc_common_dir" in /*) ;; *) pc_common_dir="$pc_root/$pc_common_dir" ;; esac
+      stampdir="$pc_common_dir/lenore/stamps"
       mkdir -p "$stampdir" 2>/dev/null || true
       merge_ack="$stampdir/merge-ack"
       sig=$(printf '%s %s %s' "$path" "$ours" "$theirs" | git hash-object --stdin 2>/dev/null || echo none)
@@ -655,13 +667,13 @@ if [ -n "$MERGE_HEAD_REF" ]; then
       echo "  with different content, and this merge drops a version: $missing" >&2
       echo "  Both are committed history — default is keep both: refile the losing version" >&2
       echo "  under a new dated name (notes) or the next free run id (notebook entries), e.g.:" >&2
-      echo "    git show ${missing%% *} > docs/notes/\$(date +%F)-<new-topic-slug>.md && git add docs/notes/" >&2
+      echo "    git show ${missing%% *} > $DOCS_ROOT/notes/\$(date +%F)-<new-topic-slug>.md && git add $DOCS_ROOT/notes/" >&2
       echo "  then re-run the merge commit. If you have READ the dropped version and judge it" >&2
       echo "  junk/duplicate, dropping it here is a valid resolution: re-run the same commit" >&2
       echo "  unchanged and it will proceed." >&2
       fail=1
     fi
-  done < <(git ls-files -- docs/notes docs/bugs 'experiments/*/notebook/*' 'experiments/*/runs/*' 2>/dev/null)
+  done < <(git ls-files -- "$DOCS_ROOT/notes" "$DOCS_ROOT/bugs" 'experiments/*/notebook/*' 'experiments/*/runs/*' 2>/dev/null)
 fi
 
 # --- (11) PROMOTIONS.md is append-only --------------------------------------
@@ -692,7 +704,7 @@ esac
 # Proposals are the ONE revisable dated class (a plan, not a record); the
 # front-matter status: is what makes that safe — the status surface and the
 # task pointer both key off it. Every staged proposal must carry a valid one.
-prop_files=$(git diff --cached --name-only --diff-filter=AM "$AGAINST" -- 'docs/proposals/*.md' 2>/dev/null || true)
+prop_files=$(git diff --cached --name-only --diff-filter=AM "$AGAINST" -- "$DOCS_ROOT/proposals/*.md" 2>/dev/null || true)
 if [ -n "$prop_files" ]; then
   while IFS= read -r f; do
     [ -z "$f" ] && continue
@@ -704,7 +716,7 @@ if [ -n "$prop_files" ]; then
         echo "error: pre-commit (proposals): $f needs front-matter 'status: proposed|accepted|deferred|superseded|implemented'" >&2
         echo "  (got: '${pstatus:-<missing>}'). Proposals are revisable BECAUSE the status makes their" >&2
         echo "  authority explicit; accepted -> becomes an openspec change; implemented -> conclusions" >&2
-        echo "  land in docs/system/ or docs/playbook.md." >&2
+        echo "  land in $DOCS_ROOT/system/ or $DOCS_ROOT/playbook.md." >&2
         fail=1
         ;;
     esac
