@@ -56,6 +56,23 @@ described in this prompt.
 
 ## 1. Setup (same shape as Claude Code's setup flow)
 
+0. **Resolve the docs root.** If root `CLAUDE.md` already has a line
+   starting with `docs-root: `, that path is the docs root for the rest
+   of this flow — use it silently (idempotent re-runs, including from a
+   different worktree that already has the line via a prior commit on
+   this branch). Otherwise ask the user for a docs root, defaulting to
+   `docs`; a custom root (e.g. `shrek/docs`) is for a shared repo where
+   the top-level `docs/` is used by other authors or tooling not running
+   Lenore, and this author wants an isolated tree. **Everywhere below,
+   `docs/` means `<docs-root>/`** — every directory, file, and symlink
+   path is relative to the resolved root, not necessarily literal `docs/`.
+   Two spots need a textual substitution, not just root-relative
+   execution, since their content is copied verbatim into the target
+   repo: `docs-CLAUDE.md` (replace every `docs/` literal, including the
+   title line, with `<docs-root>/` before writing) and the `.gitignore`
+   snippet's `docs/desk/` line (same substitution). If the resolved root
+   is non-default, the `docs-system:` marker line written in step 3 gets
+   a sibling line `docs-root: <root>` — same commit, no new file.
 1. Detect whether this repo already has `docs-system:` in its `CLAUDE.md`.
    If so, treat this as an upgrade — diff the repo's copies of the hooks
    and scripts against the templates above and propose replacing any that
@@ -108,9 +125,12 @@ described in this prompt.
    ones included; pull.ff true keeps ordinary pulls fast-forwarding);
    symlink
    `AGENTS.md -> CLAUDE.md` at repo root and beside `docs/CLAUDE.md`;
-   append the Tier 1 rules block verbatim to the repo's `CLAUDE.md`
-   followed by `docs-system: lenore-v1 (tier 1)` (skip the append if the
-   marker text is already present — idempotent re-run); append the
+   append the Tier 1 rules block (with every `docs/` literal replaced by
+   `<docs-root>/` when the root is non-default) verbatim to the repo's
+   `CLAUDE.md` followed by `docs-system: lenore-v1 (tier 1)`, and — only
+   when the root is non-default — a sibling line `docs-root: <root>`
+   (skip the append if the marker text is already present — idempotent
+   re-run); append the
    gitignore snippet to `.gitignore` (skip if already present); install
    `templates/codex-hooks.json` as `.codex/hooks.json` in this repo (merge
    into any existing hooks config, never overwrite) — it registers
@@ -126,7 +146,10 @@ described in this prompt.
    vets hook sources itself).
    For Tier 0: create `docs/log/` with a `.gitkeep` inside it (survives a
    fresh clone), symlink root `AGENTS.md -> CLAUDE.md`, and append the
-   Tier 0 rules block only (idempotent, same marker check).
+   Tier 0 rules block only (with the same `docs/` substitution when the
+   root is non-default), followed by `docs-system: lenore-v1 (tier 0)`
+   and — only when non-default — the `docs-root: <root>` sibling line
+   (idempotent, same marker check).
 4. **Propose before applying** — show every file to be created or
    modified, and the diff for `CLAUDE.md`/`.gitignore`, then apply only
    after the user confirms.

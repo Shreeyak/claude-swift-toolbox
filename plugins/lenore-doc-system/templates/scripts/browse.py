@@ -29,6 +29,21 @@ ROOT = Path(
     or "."
 )
 
+
+def _docs_root(root: Path) -> Path:
+    # Docs root: a committed `docs-root: <path>` line in CLAUDE.md (present in
+    # every worktree/clone once set up) > LENORE_DOCS_ROOT env > default `docs`.
+    claude_md = root / "CLAUDE.md"
+    value = None
+    if claude_md.is_file():
+        for line in claude_md.read_text(errors="replace").splitlines():
+            if line.startswith("docs-root:"):
+                value = line[len("docs-root:") :].strip()
+    return root / (value or os.environ.get("LENORE_DOCS_ROOT") or "docs")
+
+
+DOCS_ROOT = _docs_root(ROOT)
+
 GROUPS = [
     "desk",
     "spine",
@@ -165,7 +180,7 @@ def scan_dated_dir(group: str, dirpath: Path) -> list[Row]:
 
 def scan_desk() -> list[Row]:
     rows = []
-    desk = ROOT / "docs" / "desk"
+    desk = DOCS_ROOT / "desk"
     if not desk.is_dir():
         return rows
     import time
@@ -226,7 +241,7 @@ def front_matter_status(text: str) -> tuple[str, str]:
 
 def scan_spine() -> list[Row]:
     rows = []
-    docs = ROOT / "docs"
+    docs = DOCS_ROOT
     for rel in ("system.md", "caveats.md", "playbook.md"):
         p = docs / rel
         if p.is_file():
@@ -267,7 +282,7 @@ def scan_spine() -> list[Row]:
 
 def scan_proposals() -> list[Row]:
     rows = []
-    d = ROOT / "docs" / "proposals"
+    d = DOCS_ROOT / "proposals"
     if not d.is_dir():
         return rows
     for p in sorted(d.glob("*.md")):
@@ -349,7 +364,7 @@ def scan_scripts() -> list[Row]:
 
 def scan_tasks() -> list[Row]:
     rows = []
-    tasks_dir = ROOT / "docs" / "tasks"
+    tasks_dir = DOCS_ROOT / "tasks"
     if not tasks_dir.is_dir():
         return rows
     for p in sorted(tasks_dir.glob("*.md")):
@@ -370,12 +385,12 @@ def collect() -> list[Row]:
     rows += scan_desk()
     rows += scan_spine()
     rows += scan_proposals()
-    rows += scan_dated_dir("journal", ROOT / "docs" / "journal")
-    rows += scan_dated_dir("notes", ROOT / "docs" / "notes")
-    rows += scan_dated_dir("reference", ROOT / "docs" / "reference")
+    rows += scan_dated_dir("journal", DOCS_ROOT / "journal")
+    rows += scan_dated_dir("notes", DOCS_ROOT / "notes")
+    rows += scan_dated_dir("reference", DOCS_ROOT / "reference")
     rows += scan_tasks()
-    rows += scan_dated_dir("bugs", ROOT / "docs" / "bugs")
-    rows += scan_dated_dir("log", ROOT / "docs" / "log")
+    rows += scan_dated_dir("bugs", DOCS_ROOT / "bugs")
+    rows += scan_dated_dir("log", DOCS_ROOT / "log")
     rows += scan_experiments()
     rows += scan_scripts()
     return rows

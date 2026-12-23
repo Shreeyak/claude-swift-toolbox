@@ -8,6 +8,25 @@ Set up the Lenore doc system (see the `doc-system` skill for the full
 doctrine) in the current repository. This is **propose-then-apply**: show
 the plan, apply only after the user confirms.
 
+## 0. Resolve the docs root
+
+- If root `CLAUDE.md` already has a line starting with `docs-root: `, that
+  path is the docs root for the rest of this flow — use it silently
+  (idempotent re-runs, including re-running `/setup` from a different
+  worktree that already has the line via a prior commit on this branch).
+- Otherwise ask the user for a docs root, defaulting to `docs`. Most repos
+  should just accept the default; a custom root (e.g. `shrek/docs`) is for
+  a shared repo where the top-level `docs/` is used by other authors or
+  tooling not running Lenore, and this author wants an isolated tree.
+- **Everywhere below, `docs/` means `<docs-root>/`** — every directory,
+  file, and symlink path in the rest of this file is relative to the
+  resolved root, not necessarily literal `docs/`.
+- If the resolved root is non-default (anything other than `docs`), the
+  `docs-system:` marker line written in step 3 gets a sibling line:
+  `docs-root: <root>` — added to the same `CLAUDE.md` edit, same commit.
+  Nothing is written for the default root; the scripts' resolver already
+  falls back to `docs` when the line is absent.
+
 ## 1. Detect current state
 
 - Detect an existing install by **any** of these signals — treat the repo
@@ -18,7 +37,8 @@ the plan, apply only after the user confirms.
     (grep it for `denied_names`) — a bare `.githooks/pre-commit` without
     that signature is someone else's hook framework: stop and ask, don't
     assume either way;
-  - `docs/journal/` or `docs/log/` exists;
+  - `<docs-root>/journal/` or `<docs-root>/log/` exists (root resolved per
+    step 0);
   - `CLAUDE.md` contains a `docs-system:` line or a line beginning with
     `<!-- lenore:rules:start` (a partial install — rules appended but
     machinery never created — must land in the upgrade path, not fresh).
@@ -190,7 +210,9 @@ exec this plugin's, or vice versa) rather than silently overwriting.
   Silicon only) is optional — its setup and troubleshooting live in
   `references/semantic-search-setup.md` in the `doc-system` skill, install
   only once grep starts missing things.
-- Copy `templates/docs-CLAUDE.md` to `docs/CLAUDE.md`.
+- Copy `templates/docs-CLAUDE.md` to `docs/CLAUDE.md`, replacing every
+  `docs/` literal in it (including the title line) with `<docs-root>/`
+  when the root is non-default.
 - `git config core.hooksPath .githooks` (repo-local, once).
 - `git config merge.ff false` and `git config pull.ff true` (repo-local).
   No git hook fires on a pure fast-forward merge (it is only a ref
@@ -202,23 +224,28 @@ exec this plugin's, or vice versa) rather than silently overwriting.
   CLAUDE.md` beside `docs/CLAUDE.md` — skip creating a symlink that
   already points at the right target; if `AGENTS.md` exists and is
   *not* that symlink, stop and ask before overwriting it.
-- Append the block from `skills/doc-system/references/rules-tier1.md`
-  verbatim into the repo's `CLAUDE.md` (the block ships wrapped in
-  `<!-- lenore:rules:start -->` / `<!-- lenore:rules:end -->` markers —
-  keep them; they are what makes future upgrades surgical), followed by a
-  line: `docs-system: lenore-v1 (tier 1)` — **idempotent**: skip the
-  append if the start marker or the `docs-system:` line is already
-  present. Even on a fresh install, if `CLAUDE.md` already contains
-  doc-related rules, show the user what the block would add next to what
-  exists rather than appending blind — a project qualifier (an exception,
-  a local naming rule, a "specs don't exist yet" caveat) must survive
-  outside the managed span.
+- Append the block from `skills/doc-system/references/rules-tier1.md`,
+  with every `docs/` literal in it (including the title) replaced by
+  `<docs-root>/` when the root is non-default, verbatim into the repo's
+  `CLAUDE.md` (the block ships wrapped in `<!-- lenore:rules:start -->` /
+  `<!-- lenore:rules:end -->` markers — keep them; they are what makes
+  future upgrades surgical), followed by a line:
+  `docs-system: lenore-v1 (tier 1)`, and — only when the root is
+  non-default — a sibling line `docs-root: <root>` (see step 0) —
+  **idempotent**: skip the append if the start marker or the
+  `docs-system:` line is already present. Even on a fresh install, if
+  `CLAUDE.md` already contains doc-related rules, show the user what the
+  block would add next to what exists rather than appending blind — a
+  project qualifier (an exception, a local naming rule, a "specs don't
+  exist yet" caveat) must survive outside the managed span.
 - Append `templates/gitignore-snippet` to `.gitignore` (create it if
-  absent) — **idempotent**: grep for the snippet's marker line first and
-  skip if already present. If the marker is present but the block's
-  entries differ from the current snippet (older installs ignored
-  `experiments/*/data` and `experiments/*/out` instead of the single
-  `/data/` store root), show the diff and propose updating the block.
+  absent), replacing its `docs/desk/` line with `<docs-root>/desk/` when
+  the root is non-default — **idempotent**: grep for the snippet's marker
+  line first and skip if already present. If the marker is present but
+  the block's entries differ from the current snippet (older installs
+  ignored `experiments/*/data` and `experiments/*/out` instead of the
+  single `/data/` store root), show the diff and propose updating the
+  block.
 - Create the experiment store root: `mkdir -p data/datasets
   data/experiments data/library` (gitignored — it will not survive
   clones; the activation check recreates it; `library/` holds papers and
@@ -274,9 +301,12 @@ exec this plugin's, or vice versa) rather than silently overwriting.
   on clone).
 - Symlink `AGENTS.md -> CLAUDE.md` at repo root (Codex parity) — same
   existing-file check as Tier 1 above.
-- Append the block from `skills/doc-system/references/rules-tier0.md`
-  verbatim into `CLAUDE.md` — idempotent (grep for the marker first),
-  same as Tier 1.
+- Append the block from `skills/doc-system/references/rules-tier0.md`,
+  with every `docs/` literal in it replaced by `<docs-root>/` when the
+  root is non-default, verbatim into `CLAUDE.md`, followed by a line:
+  `docs-system: lenore-v1 (tier 0)`, and — only when the root is
+  non-default — a sibling line `docs-root: <root>` (see step 0) —
+  idempotent (grep for the marker first), same as Tier 1.
 - No hooks, no scripts, no tasks/bugs/reference machinery.
 
 ## 4. Show the proposal, then apply only on confirmation

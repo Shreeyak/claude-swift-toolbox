@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Lenore doc system — advisory drift lint (PreToolUse hook on Bash).
 # Fires when the agent is about to run a `git commit`. Batches every new or
-# modified docs/{journal,notes,bugs,tasks} and experiments/*/notebook .md file
-# (worktree vs HEAD — the
+# modified <docs-root>/{journal,notes,bugs,tasks} and experiments/*/notebook
+# .md file (docs root: a `docs-root:` line in CLAUDE.md, else `docs`) (worktree vs HEAD — the
 # commit command may stage as part of the same compound command, so the staged
 # set can't be trusted yet) into ONE cheap-model call checking the JUDGMENT
 # rules the deterministic git hooks can't (does line 1 actually summarize? is
@@ -58,10 +58,18 @@ fi
 
 root=$(git rev-parse --show-toplevel 2>/dev/null) || exit 0
 cd "$root" || exit 0
-[ -f docs/CLAUDE.md ] || exit 0   # only repos running this doc system
+
+# Docs root: a committed `docs-root: <path>` line in CLAUDE.md (present in every
+# worktree/clone once set up) > LENORE_DOCS_ROOT env (one-off override) > default.
+DOCS_ROOT=$(sed -n 's/^docs-root: *//p' CLAUDE.md 2>/dev/null | tail -1)
+DOCS_ROOT="${DOCS_ROOT:-${LENORE_DOCS_ROOT:-docs}}"
+if [ ! -f "$DOCS_ROOT/CLAUDE.md" ]; then
+  grep -q '^docs-system:' CLAUDE.md 2>/dev/null && echo "lenore: docs root '$DOCS_ROOT' has no CLAUDE.md — re-run /setup" >&2
+  exit 0
+fi
 
 # New/modified doc files, worktree vs HEAD (covers add-and-commit compounds).
-files=$(git status --porcelain -- 'docs/journal/*.md' 'docs/notes/*.md' 'docs/bugs/*.md' 'docs/tasks/*.md' 'experiments/*/notebook/*.md' 'experiments/*/runs/*.md' 2>/dev/null \
+files=$(git status --porcelain -- "$DOCS_ROOT/journal/*.md" "$DOCS_ROOT/notes/*.md" "$DOCS_ROOT/bugs/*.md" "$DOCS_ROOT/tasks/*.md" 'experiments/*/notebook/*.md' 'experiments/*/runs/*.md' 2>/dev/null \
         | grep -E '^.?[AM?]' | sed 's/^...//' | sed 's/^"\(.*\)"$/\1/')
 [ -n "$files" ] || exit 0
 
@@ -111,9 +119,12 @@ done <<< "$run_exps"
 
 # Warn-once: if this exact doc content was already flagged, let the retry
 # through — a disputed judgment call costs one retry, never a standoff.
-# Stamps live in .lenore/stamps/ (gitignored; losing one only re-arms a
+# Stamps live under the git-common-dir (shared across worktrees of this repo,
+# gitignored-equivalent since it's inside .git/; losing one only re-arms a
 # warning — the safe direction).
-stampdir="$(git rev-parse --show-toplevel 2>/dev/null)/.lenore/stamps" || exit 0
+common_dir=$(git -C "$root" rev-parse --git-common-dir 2>/dev/null) || exit 0
+case "$common_dir" in /*) ;; *) common_dir="$root/$common_dir" ;; esac
+stampdir="$common_dir/lenore/stamps"
 mkdir -p "$stampdir" 2>/dev/null || exit 0
 ack_file="$stampdir/lint-ack"
 ok_file="$stampdir/lint-ok"

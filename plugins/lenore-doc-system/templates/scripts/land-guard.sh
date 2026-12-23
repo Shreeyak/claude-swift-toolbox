@@ -3,7 +3,7 @@
 # Fires when the agent is about to run `git merge <ref>` while ON the
 # default branch. Skills are not reliable at auto-triggering the landing
 # flow, so this hook is the deterministic backstop: if the merged ref's
-# tree still contains its branch task file (docs/tasks/branch-<slug>.md
+# tree still contains its branch task file (<docs-root>/tasks/branch-<slug>.md
 # — the land flow deletes it BEFORE merging), the flow clearly has not
 # run, and the merge attempt is blocked once with a reminder to run
 # /lenore-doc-system:land. Re-running the identical command proceeds
@@ -34,7 +34,13 @@ printf '%s' "$cmd" | grep -qE 'merge[[:space:]]+(--abort|--continue|--quit)' && 
 
 root=$(git rev-parse --show-toplevel 2>/dev/null) || exit 0
 cd "$root" || exit 0
-[ -f docs/CLAUDE.md ] || exit 0   # only repos running this doc system
+
+DOCS_ROOT=$(sed -n 's/^docs-root: *//p' CLAUDE.md 2>/dev/null | tail -1)
+DOCS_ROOT="${DOCS_ROOT:-${LENORE_DOCS_ROOT:-docs}}"
+if [ ! -f "$DOCS_ROOT/CLAUDE.md" ]; then
+  grep -q '^docs-system:' CLAUDE.md 2>/dev/null && echo "lenore: docs root '$DOCS_ROOT' has no CLAUDE.md — re-run /setup" >&2
+  exit 0
+fi
 
 # Any merge destination counts: a branch whose task file is still open
 # must be closed out before its work is integrated ANYWHERE — main or
@@ -55,19 +61,22 @@ git rev-parse --verify --quiet "$ref^{commit}" >/dev/null || exit 0
 # would not slug-match the task file.)
 open_task=""
 while IFS= read -r f; do
-  s="${f#docs/tasks/branch-}"; s="${s%.md}"
+  s="${f#"$DOCS_ROOT"/tasks/branch-}"; s="${s%.md}"
   if git branch --points-at "$ref" --format='%(refname:short)' 2>/dev/null \
        | sed 's|/|-|g' | grep -qxF "$s"; then
     open_task="$f"
     break
   fi
-done < <(git ls-tree -r --name-only "$ref" -- docs/tasks/ 2>/dev/null | grep '^docs/tasks/branch-' || true)
+done < <(git ls-tree -r --name-only "$ref" -- "$DOCS_ROOT/tasks/" 2>/dev/null | grep "^$DOCS_ROOT/tasks/branch-" || true)
 [ -n "$open_task" ] || exit 0
 
-# Warn-once: an identical retry passes. Stamps live in .lenore/stamps/
-# (gitignored; losing one only re-arms a warning — the safe direction).
-mkdir -p "$root/.lenore/stamps"
-stamp="$root/.lenore/stamps/land-warned"
+# Warn-once: an identical retry passes. Stamps live under the git-common-dir
+# (shared across worktrees; losing one only re-arms a warning — the safe
+# direction).
+common_dir=$(git -C "$root" rev-parse --git-common-dir 2>/dev/null) || exit 0
+case "$common_dir" in /*) ;; *) common_dir="$root/$common_dir" ;; esac
+mkdir -p "$common_dir/lenore/stamps"
+stamp="$common_dir/lenore/stamps/land-warned"
 sig=$(git rev-parse "$ref")
 if [ -f "$stamp" ] && [ "$(cat "$stamp" 2>/dev/null)" = "$sig" ]; then
   # Leave the stamp: the git-layer pre-merge-commit hook (which also

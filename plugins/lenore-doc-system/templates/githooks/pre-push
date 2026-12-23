@@ -12,6 +12,10 @@ set -euo pipefail
 remote="$1"
 url="$2"
 
+pp_root="$(git rev-parse --show-toplevel 2>/dev/null || echo .)"
+DOCS_ROOT=$(sed -n 's/^docs-root: *//p' "$pp_root/CLAUDE.md" 2>/dev/null | tail -1)
+DOCS_ROOT="${DOCS_ROOT:-${LENORE_DOCS_ROOT:-docs}}"
+
 zero_sha40="0000000000000000000000000000000000000000"
 zero_sha64="0000000000000000000000000000000000000000000000000000000000000000"
 
@@ -31,13 +35,13 @@ while read -r local_ref local_sha remote_ref remote_sha; do
 
   push_sha="$local_sha"
 
-  # No docs/tasks/branch-*.md should exist in the tree being pushed to main.
-  branch_files=$(git ls-tree -r --name-only "$push_sha" -- 'docs/tasks' 2>/dev/null | grep -E '^docs/tasks/branch-.*\.md$' || true)
+  # No <docs-root>/tasks/branch-*.md should exist in the tree being pushed to main.
+  branch_files=$(git ls-tree -r --name-only "$push_sha" -- "$DOCS_ROOT/tasks" 2>/dev/null | grep -E "^$DOCS_ROOT/tasks/branch-.*\\.md\$" || true)
   if [ -n "$branch_files" ]; then
     echo "error: pre-push (landing gate): unarchived branch task file(s) in the tree being merged ($remote_ref)" >&2
     echo "$branch_files" | sed 's/^/  /' >&2
-    echo "  the landing flow deletes docs/tasks/branch-*.md after graduating survivors to" >&2
-    echo "  docs/tasks/project.md with your confirmation. run /lenore-doc-system:land and retry." >&2
+    echo "  the landing flow deletes $DOCS_ROOT/tasks/branch-*.md after graduating survivors to" >&2
+    echo "  $DOCS_ROOT/tasks/project.md with your confirmation. run /lenore-doc-system:land and retry." >&2
     fail=1
   fi
 
