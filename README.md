@@ -50,26 +50,6 @@ caveats are documented in
 claude plugin install code-intel-lsp@claude-swift-toolbox
 ```
 
-### `ferry`
-
-Physical iPad/iPhone workflows via the `ferry` CLI (a private companion
-tool; install from its repo with `uv tool install --editable <ferry-repo>`
-— must be on PATH). All policy (signing teams, blacklist, device pins) is
-per-user configuration read by the CLI itself. Teaches agents:
-
-- Deploy / run / log-capture decision tree (`ferry run --for 30s`,
-  `ferry logs await 'PATTERN'`, `ferry logs pull --session last`)
-- Exit-code branching (3 = no device, 4 = locked → ask the human, 5 = await
-  timeout) and the `--json` envelope
-- iOS 26.4 log constraints — the do-not-use list (`log collect`,
-  `pymobiledevice3`, `idevicesyslog`, `devicectl --console`)
-- Long-task guidance: background deploys, named deterministic failures
-  (free-profile app limit), sticky device selection (`ferry use`)
-
-```bash
-claude plugin install ferry@claude-swift-toolbox
-```
-
 ### `dryad`
 
 Git branch topology via the `dryad` CLI (a companion tool; install from
