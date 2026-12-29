@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.3.0 — 2026-12-29
+
+### Removed
+- `ferry` plugin: the skill ships from the ferry CLI's own repository
+  (`Shreeyak/ferry`, private), which is its marketplace. Install it with
+  `claude plugin marketplace add git@github.com:Shreeyak/ferry.git` and
+  `claude plugin install ferry@ferry`.
+
 ## 1.2.0 — 2026-09-18
 
 ### Added
